@@ -80,7 +80,7 @@ export function readSettings(get: (name: string) => string | undefined): Setting
   }
   return {
     apiKey: (get('INTERNETDATA_API_KEY') ?? '').trim(),
-    hookSecret: (get('BEFORE_USER_CREATED_HOOK_SECRET') ?? '').trim().replace(/^v1,whsec_/, ''),
+    hookSecret: (get('BEFORE_USER_CREATED_HOOK_SECRET') ?? '').trim().replace(/^v1,whsec_/, '').trim(),
     refuse: refuse as Signal[],
     countries: countryRule(
       list(get('INTERNETDATA_REFUSE_COUNTRIES')),
@@ -115,9 +115,10 @@ function asNumber(item: string): number {
   return Number(digits);
 }
 
-// One address has one spelling here, however the project or Supabase writes it. Null for text that is no address.
+// One address has one spelling here, however the project or Supabase writes it. Null for text that is no address, and
+// for an IPv4 one with a leading zero, which the URL parser reads as another address: 010 is 8 to it.
 function canonical(text: string): string | null {
-  if (!text.includes(':') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
+  if (!text.includes(':') && !/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(text)) {
     return null;
   }
   const url = URL.parse(text.includes(':') ? `http://[${text}]` : `http://${text}`);
@@ -127,7 +128,9 @@ function canonical(text: string): string | null {
 function neverChecked(item: string): string {
   const address = canonical(item);
   if (address === null) {
-    throw new Error(`INTERNETDATA_NEVER_CHECK names ${item}; it takes whole IP addresses, not ranges`);
+    throw new Error(
+      `INTERNETDATA_NEVER_CHECK names ${item}; it takes whole IP addresses, with no range and no leading zero`,
+    );
   }
   return address;
 }

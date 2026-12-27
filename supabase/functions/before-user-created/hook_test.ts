@@ -236,8 +236,10 @@ Deno.test('a list of its own is read as written, or stops the function', async (
   const rules = (name: string, value: string) => readSettings((asked) => (asked === name ? value : undefined));
   assertEquals(rules('INTERNETDATA_REFUSE', 'none').refuse, []);
   assertThrows(() => rules('INTERNETDATA_REFUSE', 'none,vpn'), Error, 'none');
-  assertEquals(rules('BEFORE_USER_CREATED_HOOK_SECRET', ` v1,whsec_${SECRET}\n`).hookSecret, SECRET);
-  for (const range of ['203.0.113.0/28', '203.0.113', 'my-server']) {
+  for (const pasted of [` v1,whsec_${SECRET}\n`, `v1,whsec_ ${SECRET}`]) {
+    assertEquals(rules('BEFORE_USER_CREATED_HOOK_SECRET', pasted).hookSecret, SECRET);
+  }
+  for (const range of ['203.0.113.0/28', '203.0.113', '203.0.113.010', 'my-server']) {
     assertThrows(() => rules('INTERNETDATA_NEVER_CHECK', range), Error, 'whole IP addresses');
   }
   const settings = { ...SETTINGS, neverCheck: rules('INTERNETDATA_NEVER_CHECK', '2001:DB8:0::1').neverCheck };
