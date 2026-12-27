@@ -71,22 +71,22 @@ Deno.test('settings refuse a VPN, Tor and proxies by default, and take a list', 
 });
 
 Deno.test('a raised flag refuses, a missing one is unknown, a bogon never refuses', () => {
-  assertEquals(decide({ ...CLEAN, is_vpn: true }, SETTINGS.refuse), { refuse: true, signal: 'vpn' });
+  assertEquals(decide({ ...CLEAN, is_vpn: true }, SETTINGS), { refuse: true, reason: 'vpn' });
   for (const flag of ['is_resproxy', 'is_dcproxy', 'is_ispproxy', 'is_mobproxy', 'is_pubproxy']) {
-    assertEquals(decide({ ...CLEAN, [flag]: true }, SETTINGS.refuse), { refuse: true, signal: 'proxy' }, flag);
+    assertEquals(decide({ ...CLEAN, [flag]: true }, SETTINGS), { refuse: true, reason: 'proxy' }, flag);
   }
-  assertEquals(decide(CLEAN, SETTINGS.refuse), { refuse: false, allowed: ['hosting'], unknown: [] });
-  assertEquals(decide({ ip: '8.8.8.8', is_vpn: false, is_tor: false }, SETTINGS.refuse), {
+  assertEquals(decide(CLEAN, SETTINGS), { refuse: false, allowed: ['hosting'], unknown: [] });
+  assertEquals(decide({ ip: '8.8.8.8', is_vpn: false, is_tor: false }, SETTINGS), {
     refuse: false,
     allowed: [],
     unknown: ['proxy'],
   });
-  assertEquals(decide({ ip: '10.0.0.1', is_bogon: true, is_vpn: true }, SETTINGS.refuse), {
+  assertEquals(decide({ ip: '10.0.0.1', is_bogon: true, is_vpn: true }, SETTINGS), {
     refuse: false,
     allowed: [],
     unknown: [],
   });
-  assertEquals(decide({ ...CLEAN, is_relay: true }, SETTINGS.refuse), {
+  assertEquals(decide({ ...CLEAN, is_relay: true }, SETTINGS), {
     refuse: false,
     allowed: ['relay'],
     unknown: [],
@@ -96,29 +96,29 @@ Deno.test('a raised flag refuses, a missing one is unknown, a bogon never refuse
 Deno.test('a relay is refused as a relay alone, never as a proxy or hosting', () => {
   const relay = { ...CLEAN, is_relay: true, is_hosting: true, is_resproxy: true };
   const allowed: Verdict = { refuse: false, allowed: ['relay'], unknown: [] };
-  assertEquals(decide(relay, SETTINGS.refuse), allowed);
-  assertEquals(decide(relay, ['vpn', 'proxy', 'phoneproxy', 'hosting']), allowed);
-  assertEquals(decide(relay, ['proxy', 'relay']), { refuse: true, signal: 'relay' });
-  assertEquals(decide({ ...relay, is_vpn: true }, SETTINGS.refuse), { refuse: true, signal: 'vpn' });
+  assertEquals(decide(relay, SETTINGS), allowed);
+  assertEquals(decide(relay, { ...SETTINGS, refuse: ['vpn', 'proxy', 'phoneproxy', 'hosting'] }), allowed);
+  assertEquals(decide(relay, { ...SETTINGS, refuse: ['proxy', 'relay'] }), { refuse: true, reason: 'relay' });
+  assertEquals(decide({ ...relay, is_vpn: true }, SETTINGS), { refuse: true, reason: 'vpn' });
 });
 
 Deno.test('a proxy on a phone network is refused as phoneproxy alone, and logged where it goes through', async () => {
   const phone = { ...CLEAN, is_hosting: false, is_carrier: true, is_mobproxy: true };
-  assertEquals(decide(phone, SETTINGS.refuse), { refuse: false, allowed: ['phoneproxy'], unknown: [] });
-  assertEquals(decide(phone, ['proxy', 'phoneproxy']), { refuse: true, signal: 'phoneproxy' });
-  assertEquals(decide({ ...phone, is_carrier: false }, ['phoneproxy']), {
+  assertEquals(decide(phone, SETTINGS), { refuse: false, allowed: ['phoneproxy'], unknown: [] });
+  assertEquals(decide(phone, { ...SETTINGS, refuse: ['proxy', 'phoneproxy'] }), { refuse: true, reason: 'phoneproxy' });
+  assertEquals(decide({ ...phone, is_carrier: false }, { ...SETTINGS, refuse: ['phoneproxy'] }), {
     refuse: false,
     allowed: ['proxy'],
     unknown: [],
   });
-  assertEquals(decide({ ...phone, is_vpn: true }, SETTINGS.refuse), { refuse: true, signal: 'vpn' });
-  assertEquals(decide({ ...phone, is_ispproxy: true }, SETTINGS.refuse), { refuse: true, signal: 'proxy' });
-  assertEquals(decide({ is_resproxy: true, is_mobproxy: false }, ['phoneproxy']), {
+  assertEquals(decide({ ...phone, is_vpn: true }, SETTINGS), { refuse: true, reason: 'vpn' });
+  assertEquals(decide({ ...phone, is_ispproxy: true }, SETTINGS), { refuse: true, reason: 'proxy' });
+  assertEquals(decide({ is_resproxy: true, is_mobproxy: false }, { ...SETTINGS, refuse: ['phoneproxy'] }), {
     refuse: false,
     allowed: ['proxy'],
     unknown: ['phoneproxy'],
   });
-  assertEquals(decide({ is_vpn: false, is_tor: false }, ['phoneproxy']), {
+  assertEquals(decide({ is_vpn: false, is_tor: false }, { ...SETTINGS, refuse: ['phoneproxy'] }), {
     refuse: false,
     allowed: [],
     unknown: ['phoneproxy'],
@@ -177,4 +177,57 @@ Deno.test('a request not signed with the hook secret is refused before any looku
   const response = await handler(SETTINGS, api.fetch)(signed('8.8.8.8', btoa('some other secret, not this hook!')));
   assertEquals(response.status, 401);
   assertEquals(api.seen, []);
+});
+
+Deno.test('a country is refused by its list, or by being left out of the only ones let in', () => {
+  const from = (country: string) => ({ ...CLEAN, location: { country } });
+  const rules = (name: string, value: string) => readSettings((asked) => (asked === name ? value : undefined));
+  const refused: Verdict = { refuse: true, reason: 'country' };
+  const refuse = rules('INTERNETDATA_REFUSE_COUNTRIES', 'br, uk');
+  assertEquals(decide(from('BR'), refuse), refused);
+  assertEquals(decide(from('GB'), refuse), refused);
+  assertEquals(decide(from('DE'), refuse).refuse, false);
+  const only = rules('INTERNETDATA_ALLOW_COUNTRIES', 'DE,AT');
+  assertEquals(decide(from('AT'), only).refuse, false);
+  assertEquals(decide(from('BR'), only), refused);
+  assertEquals(decide(CLEAN, only), { refuse: false, allowed: ['hosting'], unknown: ['country'] });
+  // The country is the VPN's own, so the VPN is what the person hears of.
+  assertEquals(decide({ ...from('BR'), is_vpn: true }, only), { refuse: true, reason: 'vpn' });
+  for (const wrong of ['Germany', 'XX', 'D1']) {
+    assertThrows(() => rules('INTERNETDATA_REFUSE_COUNTRIES', wrong), Error, 'no country');
+  }
+  assertThrows(() => readSettings((name) => (name.endsWith('_COUNTRIES') ? 'DE' : undefined)), Error, 'not both');
+});
+
+Deno.test('a network is refused by its AS number', () => {
+  const rules = (value: string) =>
+    readSettings((name) => (name === 'INTERNETDATA_REFUSE_NETWORKS' ? value : undefined));
+  const from = { ...CLEAN, asn: { asn: 64500, name: 'Example Hosting' } };
+  assertEquals(decide(from, rules('AS64499 as64500')), { refuse: true, reason: 'network' });
+  assertEquals(decide(from, rules('64501')).refuse, false);
+  assertEquals(decide(CLEAN, rules('64501')), { refuse: false, allowed: ['hosting'], unknown: ['network'] });
+  assertThrows(() => rules('Example Hosting'), Error, 'AS numbers');
+});
+
+Deno.test('the log names the country or the network, and the person hears neither', async () => {
+  const settings = {
+    ...SETTINGS,
+    countries: { codes: new Set(['BR']), only: false },
+    refuseNetworks: new Set([64500]),
+  };
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (line: string) => lines.push(line);
+  const told: string[] = [];
+  try {
+    for (const answer of [{ location: { country: 'BR' } }, { location: { country: 'DE' }, asn: { asn: 64500 } }]) {
+      const api = stub(() => Response.json({ ...CLEAN, ...answer }));
+      const response = await handler(settings, api.fetch)(signed('192.0.2.7'));
+      told.push((await response.json()).error.message);
+    }
+  } finally {
+    console.log = log;
+  }
+  assertEquals(lines, ['refused 192.0.2.7: country BR', 'refused 192.0.2.7: network AS64500']);
+  assertEquals(told, [refusal('country'), refusal('network')]);
 });
