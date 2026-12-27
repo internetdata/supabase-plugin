@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.1 - 2026-12-27
+
+### Fixes
+
+- Stop on an address with a leading zero in `INTERNETDATA_NEVER_CHECK`. `203.0.113.010` was read as `203.0.113.8`, so that address skipped the check and yours didn't ([`6ffacc0`](https://github.com/internetdata/supabase-plugin/commit/6ffacc01fff6dd587596b3b5e58c7f04590e4f12))
+- Take a hook secret pasted with a space after `v1,whsec_`, which failed every sign-up ([`6ffacc0`](https://github.com/internetdata/supabase-plugin/commit/6ffacc01fff6dd587596b3b5e58c7f04590e4f12))
+
 ## 1.0.0 - 2026-12-27
 
 ### Features
