@@ -34,6 +34,18 @@ const DEFAULT_REFUSE: Signal[] = ['vpn', 'tor', 'proxy'];
 // well, so neither counts against a relay: `relay` alone says what becomes of its people.
 const NOT_FOR_RELAYS: Signal[] = ['hosting', 'proxy', 'phoneproxy'];
 
+// Written out, since the language's own list names codes no answer ever has, and a project that allowed only `EU` would
+// refuse everyone. `XK` is Kosovo's.
+const COUNTRIES = new Set((
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY ' +
+  'BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK ' +
+  'FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR ' +
+  'IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ' +
+  'ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM ' +
+  'PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF ' +
+  'TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'
+).split(' '));
+
 export type Settings = {
   apiKey: string;
   hookSecret: string;
@@ -59,14 +71,16 @@ export type Verdict = { refuse: false; allowed: Signal[]; unknown: Reason[] } | 
 export function readSettings(get: (name: string) => string | undefined): Settings {
   const list = (value: string | undefined) => (value ?? '').split(/[\s,]+/).filter((item) => item !== '');
   const named = list(get('INTERNETDATA_REFUSE'));
-  const refuse = named.length > 0 ? named : DEFAULT_REFUSE;
+  const refuse = named.length === 1 && named[0] === 'none' ? [] : named.length > 0 ? named : DEFAULT_REFUSE;
   const unknown = refuse.filter((signal) => !(signal in SIGNALS));
   if (unknown.length > 0) {
-    throw new Error(`INTERNETDATA_REFUSE names ${unknown.join(', ')}; it takes ${Object.keys(SIGNALS).join(', ')}`);
+    throw new Error(
+      `INTERNETDATA_REFUSE names ${unknown.join(', ')}; it takes ${Object.keys(SIGNALS).join(', ')} or none`,
+    );
   }
   return {
     apiKey: (get('INTERNETDATA_API_KEY') ?? '').trim(),
-    hookSecret: (get('BEFORE_USER_CREATED_HOOK_SECRET') ?? '').replace(/^v1,whsec_/, '').trim(),
+    hookSecret: (get('BEFORE_USER_CREATED_HOOK_SECRET') ?? '').trim().replace(/^v1,whsec_/, ''),
     refuse: refuse as Signal[],
     countries: countryRule(
       list(get('INTERNETDATA_REFUSE_COUNTRIES')),
@@ -75,7 +89,7 @@ export function readSettings(get: (name: string) => string | undefined): Setting
     refuseNetworks: new Set(list(get('INTERNETDATA_REFUSE_NETWORKS')).map(asNumber)),
     // The project's own servers: an invite or a generated link carries the caller's address, and nothing
     // in the payload says so.
-    neverCheck: new Set(list(get('INTERNETDATA_NEVER_CHECK'))),
+    neverCheck: new Set(list(get('INTERNETDATA_NEVER_CHECK')).map(neverChecked)),
   };
 }
 
@@ -85,9 +99,8 @@ function countryRule(refused: string[], only: string[]): CountryRule | null {
     throw new Error('set INTERNETDATA_REFUSE_COUNTRIES or INTERNETDATA_ALLOW_COUNTRIES, not both');
   }
   const named = refused.length > 0 ? refused : only;
-  const names = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
   const codes = named.map((code) => code.toUpperCase()).map((code) => (code === 'UK' ? 'GB' : code));
-  const wrong = codes.filter((code) => !/^[A-Z]{2}$/.test(code) || names.of(code) === undefined);
+  const wrong = codes.filter((code) => !COUNTRIES.has(code));
   if (wrong.length > 0) {
     throw new Error(`${wrong.join(', ')} is no country; use two-letter codes such as DE`);
   }
@@ -100,6 +113,23 @@ function asNumber(item: string): number {
     throw new Error(`INTERNETDATA_REFUSE_NETWORKS names ${item}; it takes AS numbers such as AS64500`);
   }
   return Number(digits);
+}
+
+// One address has one spelling here, however the project or Supabase writes it. Null for text that is no address.
+function canonical(text: string): string | null {
+  if (!text.includes(':') && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
+    return null;
+  }
+  const url = URL.parse(text.includes(':') ? `http://[${text}]` : `http://${text}`);
+  return url === null ? null : url.hostname;
+}
+
+function neverChecked(item: string): string {
+  const address = canonical(item);
+  if (address === null) {
+    throw new Error(`INTERNETDATA_NEVER_CHECK names ${item}; it takes whole IP addresses, not ranges`);
+  }
+  return address;
 }
 
 function counts(signal: Signal, answer: Lookup): boolean {
@@ -225,7 +255,11 @@ export function handler(settings: Settings, fetchImpl: typeof fetch = fetch): (r
       return Response.json({ error: 'not signed with this hook secret' }, { status: 401 });
     }
     const ip = typeof payload.metadata?.ip_address === 'string' ? payload.metadata.ip_address.trim() : '';
-    if (ip === '' || settings.neverCheck.has(ip)) {
+    if (ip === '') {
+      console.error('Supabase sent no IP address, so this sign-up is not checked');
+      return ALLOW();
+    }
+    if (settings.neverCheck.has(canonical(ip) ?? ip)) {
       return ALLOW();
     }
     if (settings.apiKey === '') {
@@ -234,6 +268,10 @@ export function handler(settings: Settings, fetchImpl: typeof fetch = fetch): (r
     }
     const answer = await lookup(ip, settings.apiKey, fetchImpl);
     if (answer === null) {
+      return ALLOW();
+    }
+    if (answer['is_bogon'] === true) {
+      console.error(`allowed ${ip}, not checked: it is a private address, so Supabase saw your own server or proxy`);
       return ALLOW();
     }
     const verdict = decide(answer, settings);

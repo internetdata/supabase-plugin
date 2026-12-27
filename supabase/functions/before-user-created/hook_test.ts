@@ -193,7 +193,7 @@ Deno.test('a country is refused by its list, or by being left out of the only on
   assertEquals(decide(CLEAN, only), { refuse: false, allowed: ['hosting'], unknown: ['country'] });
   // The country is the VPN's own, so the VPN is what the person hears of.
   assertEquals(decide({ ...from('BR'), is_vpn: true }, only), { refuse: true, reason: 'vpn' });
-  for (const wrong of ['Germany', 'XX', 'D1']) {
+  for (const wrong of ['Germany', 'XX', 'D1', 'EU', 'SU']) {
     assertThrows(() => rules('INTERNETDATA_REFUSE_COUNTRIES', wrong), Error, 'no country');
   }
   assertThrows(() => readSettings((name) => (name.endsWith('_COUNTRIES') ? 'DE' : undefined)), Error, 'not both');
@@ -230,4 +230,35 @@ Deno.test('the log names the country or the network, and the person hears neithe
   }
   assertEquals(lines, ['refused 192.0.2.7: country BR', 'refused 192.0.2.7: network AS64500']);
   assertEquals(told, [refusal('country'), refusal('network')]);
+});
+
+Deno.test('a list of its own is read as written, or stops the function', async () => {
+  const rules = (name: string, value: string) => readSettings((asked) => (asked === name ? value : undefined));
+  assertEquals(rules('INTERNETDATA_REFUSE', 'none').refuse, []);
+  assertThrows(() => rules('INTERNETDATA_REFUSE', 'none,vpn'), Error, 'none');
+  assertEquals(rules('BEFORE_USER_CREATED_HOOK_SECRET', ` v1,whsec_${SECRET}\n`).hookSecret, SECRET);
+  for (const range of ['203.0.113.0/28', '203.0.113', 'my-server']) {
+    assertThrows(() => rules('INTERNETDATA_NEVER_CHECK', range), Error, 'whole IP addresses');
+  }
+  const settings = { ...SETTINGS, neverCheck: rules('INTERNETDATA_NEVER_CHECK', '2001:DB8:0::1').neverCheck };
+  const api = stub(() => Response.json({ ...CLEAN, is_vpn: true }));
+  assertEquals(await (await handler(settings, api.fetch)(signed('2001:db8::1'))).json(), {});
+  assertEquals(api.seen, []);
+});
+
+Deno.test('a sign-up with no address, or a private one, is let in and logged', async () => {
+  const lines: string[] = [];
+  const error = console.error;
+  console.error = (line: string) => lines.push(line);
+  try {
+    const api = stub(() => Response.json({ ip: '10.0.0.5', is_bogon: true }));
+    for (const ip of ['', '10.0.0.5']) {
+      assertEquals(await (await handler(SETTINGS, api.fetch)(signed(ip))).json(), {});
+    }
+  } finally {
+    console.error = error;
+  }
+  assertEquals(lines.length, 2);
+  assertMatch(lines[0], /no IP address/);
+  assertMatch(lines[1], /^allowed 10\.0\.0\.5, not checked: it is a private address/);
 });

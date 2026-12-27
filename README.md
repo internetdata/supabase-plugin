@@ -14,6 +14,7 @@ Copy it in, tell it what to refuse, and deploy it. This one takes sign-ups from 
 
 ```console
 git clone --depth 1 https://github.com/internetdata/supabase-plugin
+mkdir -p supabase/functions
 cp -r supabase-plugin/supabase/functions/before-user-created supabase/functions/
 supabase secrets set INTERNETDATA_API_KEY=<your key> INTERNETDATA_ALLOW_COUNTRIES=DE,AT,CH
 supabase functions deploy before-user-created --no-verify-jwt
@@ -53,8 +54,8 @@ Set each with `supabase secrets set NAME=value`. Lists take commas.
 | `INTERNETDATA_ALLOW_COUNTRIES` | The only countries that can sign up, as two-letter codes. |
 | `INTERNETDATA_REFUSE_COUNTRIES` | Countries that can't. Set this or the one above. |
 | `INTERNETDATA_REFUSE_NETWORKS` | Networks that can't, by AS number, such as `AS14061,AS16276`. [Look up an IP address](https://internetdata.io/?utm_source=readme&utm_medium=referral&utm_campaign=supabase-plugin) from your spam to find its network. |
-| `INTERNETDATA_REFUSE` | Connections to refuse: `vpn`, `tor`, `proxy`, `phoneproxy`, `relay` or `hosting`. It's `vpn,tor,proxy` until you set it. |
-| `INTERNETDATA_NEVER_CHECK` | IP addresses that always get in, such as your own servers. |
+| `INTERNETDATA_REFUSE` | Connections to refuse: `vpn`, `tor`, `proxy`, `phoneproxy`, `relay` or `hosting`. It's `vpn,tor,proxy` until you set it, and `none` turns all of it off. |
+| `INTERNETDATA_NEVER_CHECK` | IP addresses that always get in, such as your own servers. It takes no ranges. |
 | `BEFORE_USER_CREATED_HOOK_SECRET` | The secret you generated with the hook. |
 
 Two of the connections catch ordinary people too:
@@ -74,7 +75,7 @@ allowed 73.15.1.2, unknown on this key: vpn, proxy
 
 - **People who already have an account.** The hook runs once, before a user is created, whichever way they sign up.
 - **Users you create with `auth.admin.createUser`.** Supabase doesn't call the hook for those.
-- **People who sign up through your own backend.** Supabase sees your server's IP address and checks that. Pass theirs on in `Sb-Forwarded-For`, [as Supabase describes](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding). Invites come from your server too, and its IP address belongs in `INTERNETDATA_NEVER_CHECK`.
+- **People who sign up through your own backend.** Supabase sees your server's IP address and checks that. Pass theirs on in `Sb-Forwarded-For`, [as Supabase describes](https://supabase.com/docs/guides/auth/rate-limits/ip-forwarding). Invites come from your server too, and its IP address belongs in `INTERNETDATA_NEVER_CHECK`. A private one such as `10.0.0.5` always gets in, and the log says so.
 - **Anyone, while a lookup fails.** The function waits three seconds for our API, then logs a line starting with `InternetData` and lets the person in. Search the log for that word now and then, since a key that was deleted looks the same.
 
 The function doesn't start with a setting it can't read, such as a country code that doesn't exist, and then Supabase refuses every sign-up. Try one yourself after you change a secret.
