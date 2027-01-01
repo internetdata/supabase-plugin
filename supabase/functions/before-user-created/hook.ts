@@ -11,15 +11,16 @@ const API_URL = 'https://api.internetdata.io';
 // sign-up through rather than failing it.
 const LOOKUP_BUDGET_MS = 3000;
 
-// The two kinds a phone with a proxy app is seen as. The others are servers, on whatever network.
-const PHONE_FLAGS = ['is_resproxy', 'is_mobproxy'];
+// The kinds of proxy a phone network's own address is listed as, by an app on one phone or a public proxy behind it.
+// A datacenter or ISP proxy is a server on whatever network.
+const PHONE_FLAGS = ['is_resproxy', 'is_mobproxy', 'is_pubproxy'];
 
 // Each signal a project can refuse, with the flags that raise it and how the refusal names it.
 const SIGNALS = {
   vpn: { flags: ['is_vpn'], label: 'a VPN' },
   tor: { flags: ['is_tor'], label: 'Tor' },
   relay: { flags: ['is_relay'], label: 'a privacy relay' },
-  proxy: { flags: ['is_dcproxy', 'is_ispproxy', 'is_pubproxy', ...PHONE_FLAGS], label: 'a proxy' },
+  proxy: { flags: ['is_dcproxy', 'is_ispproxy', ...PHONE_FLAGS], label: 'a proxy' },
   phoneproxy: { flags: [...PHONE_FLAGS, 'is_carrier'], label: 'a proxy on a phone network' },
   hosting: { flags: ['is_hosting'], label: 'a hosting network' },
 } as const;
@@ -140,7 +141,7 @@ function counts(signal: Signal, answer: Lookup): boolean {
 }
 
 // A phone network puts thousands of people behind one address, and one phone with a proxy app marks it for all of
-// them, so there `proxy` leaves the two kinds a phone can be to `phoneproxy`.
+// them, so there `proxy` leaves those kinds to `phoneproxy`.
 function raises(signal: Signal, answer: Lookup): boolean {
   if (!counts(signal, answer)) {
     return false;

@@ -113,6 +113,9 @@ Deno.test('a proxy on a phone network is refused as phoneproxy alone, and logged
   });
   assertEquals(decide({ ...phone, is_vpn: true }, SETTINGS), { refuse: true, reason: 'vpn' });
   assertEquals(decide({ ...phone, is_ispproxy: true }, SETTINGS), { refuse: true, reason: 'proxy' });
+  const open = { ...CLEAN, is_hosting: false, is_carrier: true, is_pubproxy: true };
+  assertEquals(decide(open, SETTINGS), { refuse: false, allowed: ['phoneproxy'], unknown: [] });
+  assertEquals(decide({ ...open, is_carrier: false }, SETTINGS), { refuse: true, reason: 'proxy' });
   assertEquals(decide({ is_resproxy: true, is_mobproxy: false }, { ...SETTINGS, refuse: ['phoneproxy'] }), {
     refuse: false,
     allowed: ['proxy'],

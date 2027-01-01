@@ -61,7 +61,7 @@ Set each with `supabase secrets set NAME=value`. Lists take commas.
 Two of the connections catch ordinary people too:
 
 - `relay` is iCloud Private Relay and services like it. Many iPhone users have it on, and it reports a location in their own country, so your country list still works for them.
-- `phoneproxy` is a proxy on a mobile carrier's IP address. Thousands of phones share one, and a proxy app on any of them marks it for all.
+- `phoneproxy` is a proxy on a mobile carrier's IP address. Thousands of phones share one, and a proxy app on any of them marks it for all. So does a public proxy there. Datacenter and ISP proxies always count as `proxy`.
 
 ## What your key covers
 
