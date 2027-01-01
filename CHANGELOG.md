@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.2 - 2027-01-01
+
+### Fixes
+
+- Let in a public proxy on a mobile carrier's IP address by default, as a residential or mobile proxy there already was. Thousands of phones share the address, and one in nine public proxies is on one. The function's log names each. To keep refusing them, add `phoneproxy` to `INTERNETDATA_REFUSE` ([`54692cb`](https://github.com/internetdata/supabase-plugin/commit/54692cba0414d3c8c9b200443978f84b158d241c))
+
 ## 1.0.1 - 2026-12-27
 
 ### Fixes
